@@ -11,6 +11,11 @@ from ..models import PerfilUsuario, Prioridade, StatusObra
 # Usuário
 # =============================================================================
 
+# Política única de senha (ISO 27002 8.5): vale para a API e para o comando
+# criar_gestor. O tamanho pesa mais que regras de composição.
+TAMANHO_MIN_SENHA = 12
+
+
 class UsuarioBase(BaseModel):
     nome:   str
     email:  EmailStr
@@ -19,7 +24,7 @@ class UsuarioBase(BaseModel):
 
 
 class UsuarioCriar(UsuarioBase):
-    senha: str = Field(min_length=6)
+    senha: str = Field(min_length=TAMANHO_MIN_SENHA)
 
 
 class UsuarioSaida(UsuarioBase):
@@ -37,7 +42,7 @@ class UsuarioAtualizar(BaseModel):
     email:  EmailStr | None = None
     perfil: PerfilUsuario | None = None
     ativo:  bool | None = None
-    senha:  str | None = Field(default=None, min_length=6)
+    senha:  str | None = Field(default=None, min_length=TAMANHO_MIN_SENHA)
 
 
 # =============================================================================

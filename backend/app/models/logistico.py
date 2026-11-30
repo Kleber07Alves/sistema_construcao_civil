@@ -7,6 +7,7 @@ from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
+from .rastreio import Rastreavel  # data e autor (A-04)
 from .core import Obra, Prioridade
 
 
@@ -22,8 +23,11 @@ class NivelAlerta(str, Enum):
     verde    = "verde"
 
 
-class Fornecedor(Base):
+class Fornecedor(Rastreavel, Base):
     __tablename__ = "fornecedores"
+    # recalculadas por services/logistico_ml.py (não contam como alteração de pessoa — A-04)
+    __colunas_derivadas__ = frozenset({"media_atraso_dias", "desvio_atraso_dias", "taxa_atraso", "total_pedidos"})
+
 
     id:                 Mapped[int]        = mapped_column(Integer, primary_key=True, index=True)
     nome:               Mapped[str]        = mapped_column(String(160), nullable=False)
@@ -44,7 +48,7 @@ class Fornecedor(Base):
     )
 
 
-class HistoricoEntrega(Base):
+class HistoricoEntrega(Rastreavel, Base):
     __tablename__ = "historico_entregas"
 
     id:             Mapped[int]  = mapped_column(Integer, primary_key=True, index=True)
@@ -56,8 +60,11 @@ class HistoricoEntrega(Base):
     fornecedor: Mapped[Fornecedor] = relationship("Fornecedor", back_populates="historicos")
 
 
-class Pedido(Base):
+class Pedido(Rastreavel, Base):
     __tablename__ = "pedidos"
+    # recalculadas por services/logistico_ml.py (não contam como alteração de pessoa — A-04)
+    __colunas_derivadas__ = frozenset({"prob_atraso", "nivel_alerta", "texto_alerta"})
+
 
     id:                Mapped[int]          = mapped_column(Integer, primary_key=True, index=True)
     data_pedido:       Mapped[date]         = mapped_column(Date, nullable=False)

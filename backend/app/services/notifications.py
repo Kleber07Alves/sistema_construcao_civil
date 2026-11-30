@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import NivelAlerta, Pedido, StatusPedido
+from ..observabilidade import descrever_erro
 from ..schemas import EmailAlerta
 
 logger = logging.getLogger(__name__)
@@ -65,10 +66,6 @@ def enviar_email_real(email: EmailAlerta) -> bool:
             smtp.send_message(msg)
         return True
     except Exception as exc:
-        logger.error(
-            "Falha ao enviar e-mail '%s' para %s: %s",
-            email.assunto,
-            email.destinatario,
-            exc,
-        )
+        # sem destinatário nem mensagem SMTP (pode repetir o endereço): só o assunto, que é texto do sistema (A-25)
+        logger.error("Falha ao enviar e-mail '%s': %s", email.assunto, descrever_erro(exc))
         return False

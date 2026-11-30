@@ -178,8 +178,19 @@ def classificar_alerta(probabilidade: float, prioridade: Prioridade) -> NivelAle
 
     Regras (conforme escopo — limiares configuráveis após validação com dados reais):
       VERMELHO: prob >= 85% (qualquer prioridade) OU prob >= 65% com prioridade alta
-      AMARELO:  40% <= prob <= 64% com prioridade média ou alta
+      AMARELO:  prob >= 40% com prioridade média ou alta (abaixo do vermelho)
       VERDE:    demais casos
+
+    Faixas contínuas, avaliadas em ordem: não há valor sem nível. Antes o
+    amarelo era fechado em 64% e a prioridade média entre 65% e 84% caía
+    em verde (achado A-03).
+
+      prob        | baixa | média   | alta
+      ------------+-------+---------+---------
+      < 40%       | verde | verde   | verde
+      40% – <65%  | verde | amarelo | amarelo
+      65% – <85%  | verde | amarelo | vermelho
+      >= 85%      | verm. | verm.   | vermelho
     """
     if probabilidade >= 0.85:
         return NivelAlerta.vermelho
@@ -187,7 +198,7 @@ def classificar_alerta(probabilidade: float, prioridade: Prioridade) -> NivelAle
     if probabilidade >= 0.65 and prioridade == Prioridade.alta:
         return NivelAlerta.vermelho
 
-    if 0.40 <= probabilidade <= 0.64 and prioridade in (Prioridade.media, Prioridade.alta):
+    if probabilidade >= 0.40 and prioridade in (Prioridade.media, Prioridade.alta):
         return NivelAlerta.amarelo
 
     return NivelAlerta.verde

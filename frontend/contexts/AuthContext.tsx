@@ -6,55 +6,31 @@ import {
   useContext,
   useEffect,
   useState,
-  type ReactNode, 
+  type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import type { LoginResponse, PerfilUsuario, UsuarioLogado } from "@/types";
+import type { LoginResponse, SessaoAtual, UsuarioLogado } from "@/types";
+import {
+  API_URL,
+  encerrarSessao,
+  limparLegado,
+  limparSessaoLocal,
+  marcarSessaoAtiva,
+} from "@/lib/api";
 
-const LS_TOKEN      = "token";
-const LS_NOME       = "usuario";
-const LS_PERFIL     = "perfil";
-const COOKIE_KEY    = "auth_token";
-const TOKEN_MAX_AGE = 8 * 60 * 60; // 8h — alinhado com ACCESS_TOKEN_EXPIRE_MINUTES=480
+// Sessão (achado A-20): o token fica num cookie HttpOnly da API. Este contexto guarda
+// só nome e perfil, em memória, e os recupera de GET /auth/sessao ao recarregar.
 
 // =============================================================================
 // Tipos do contexto
 // =============================================================================
 
 interface AuthContextType {
-  token:        string | null;
   usuario:      UsuarioLogado | null;
   loading:      boolean;
   autenticado:  boolean;
   login:        (email: string, senha: string) => Promise<void>;
-  logout:       () => void;
-}
-
-// =============================================================================
-// Helpers de storage (browser-only)
-// =============================================================================
-
-function salvarAuth(token: string, nome: string, perfil: PerfilUsuario): void {
-  localStorage.setItem(LS_TOKEN,  token);
-  localStorage.setItem(LS_NOME,   nome);
-  localStorage.setItem(LS_PERFIL, perfil);
-  document.cookie =
-    `${COOKIE_KEY}=${token}; path=/; max-age=${TOKEN_MAX_AGE}; SameSite=Lax`;
-}
-
-function limparAuth(): void {
-  localStorage.removeItem(LS_TOKEN);
-  localStorage.removeItem(LS_NOME);
-  localStorage.removeItem(LS_PERFIL);
-  document.cookie = `${COOKIE_KEY}=; path=/; max-age=0; SameSite=Lax`;
-}
-
-function lerAuthSalva(): { token: string; usuario: UsuarioLogado } | null {
-  const token  = localStorage.getItem(LS_TOKEN);
-  const nome   = localStorage.getItem(LS_NOME);
-  const perfil = localStorage.getItem(LS_PERFIL) as PerfilUsuario | null;
-  if (!token || !nome || !perfil) return null;
-  return { token, usuario: { nome, perfil } };
+  logout:       () => Promise<void>;
 }
 
 // =============================================================================
@@ -64,26 +40,41 @@ function lerAuthSalva(): { token: string; usuario: UsuarioLogado } | null {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token,   setToken]   = useState<string | null>(null);
   const [usuario, setUsuario] = useState<UsuarioLogado | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
 
   useEffect(() => {
-    const salva = lerAuthSalva();
-    if (salva) {
-      setToken(salva.token);
-      setUsuario(salva.usuario);
-      document.cookie =
-        `${COOKIE_KEY}=${salva.token}; path=/; max-age=${TOKEN_MAX_AGE}; SameSite=Lax`;
-    }
-    setLoading(false);
+    // Quem estava logado no esquema antigo tem o token no localStorage: apaga já.
+    limparLegado();
+    let ativo = true;
+    // fetch direto (não apiJson): sem sessão, o 401 é esperado e não deve redirecionar
+    fetch(`${API_URL}/auth/sessao`, { credentials: "include" })
+      .then(async (res) => {
+        if (!ativo) return;
+        if (res.ok) {
+          const sessao = (await res.json()) as SessaoAtual;
+          setUsuario({ nome: sessao.nome, perfil: sessao.perfil });
+          marcarSessaoAtiva();
+        } else {
+          limparSessaoLocal();
+        }
+      })
+      .catch(() => {
+        // backend fora do ar: segue como anônimo, sem apagar a marca (a próxima carga tenta de novo)
+      })
+      .finally(() => {
+        if (ativo) setLoading(false);
+      });
+    return () => {
+      ativo = false;
+    };
   }, []);
 
   const login = useCallback(async (email: string, senha: string) => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-    const res = await fetch(`${apiUrl}/auth/login`, {
+    const res = await fetch(`${API_URL}/auth/login`, {
       method: "POST",
+      credentials: "include",           // recebe o cookie HttpOnly
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, senha }),
     });
@@ -91,22 +82,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const body: { detail?: string } = await res.json().catch(() => ({}));
       throw new Error(body.detail ?? `Erro ${res.status}: credenciais inválidas.`);
     }
+    // O corpo também traz o token (para clientes de API); o frontend não o guarda.
     const data = (await res.json()) as LoginResponse;
-    salvarAuth(data.access_token, data.nome, data.perfil);
-    setToken(data.access_token);
     setUsuario({ nome: data.nome, perfil: data.perfil });
+    marcarSessaoAtiva();
   }, []);
 
-  const logout = useCallback(() => {
-    limparAuth();
-    setToken(null);
+  const logout = useCallback(async () => {
+    await encerrarSessao();
     setUsuario(null);
     router.push("/login");
   }, [router]);
 
   return (
     <AuthContext.Provider
-      value={{ token, usuario, loading, autenticado: token !== null, login, logout }}
+      value={{ usuario, loading, autenticado: usuario !== null, login, logout }}
     >
       {children}
     </AuthContext.Provider>

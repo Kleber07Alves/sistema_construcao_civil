@@ -9,6 +9,7 @@ from sqlalchemy import Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
+from .rastreio import Rastreavel  # data e autor (A-04)
 
 
 class PerfilUsuario(str, Enum):
@@ -31,7 +32,7 @@ class StatusObra(str, Enum):
     pausada      = "pausada"
 
 
-class Usuario(Base):
+class Usuario(Rastreavel, Base):
     __tablename__ = "usuarios"
 
     id:         Mapped[int]           = mapped_column(Integer, primary_key=True, index=True)
@@ -42,7 +43,7 @@ class Usuario(Base):
     ativo:      Mapped[bool]          = mapped_column(Boolean, default=True)
 
 
-class Obra(Base):
+class Obra(Rastreavel, Base):
     __tablename__ = "obras"
 
     id:          Mapped[int]         = mapped_column(Integer, primary_key=True, index=True)

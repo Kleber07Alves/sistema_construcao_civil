@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties } from "react"; // ← fix: React.CSSProperties sem import causava erro no build
 import { apiJson } from "@/lib/api";
-import { usePerfil } from "@/components/ProtectedRoute";
+import { ProtectedRoute, usePerfil } from "@/components/ProtectedRoute";
 import type { Candidato, RankingCandidato, StatusVaga, Vaga } from "@/types";
 
 // ─── Helpers visuais ──────────────────────────────────────────────────────────
@@ -28,7 +28,19 @@ const BADGE_STATUS: CSSProperties = {
 };
 
 // ─── Componente ───────────────────────────────────────────────────────────────
+// A página inteira fica atrás do perfil: assim o conteúdo (e as chamadas a
+// /rh/candidatos e ao ranking) só monta para gestor e rh (A-02).
 export default function RhPage() {
+  return (
+    <ProtectedRoute perfisPermitidos={["gestor", "rh"]}>
+      <RhConteudo />
+    </ProtectedRoute>
+  );
+}
+
+function RhConteudo() {
+  // Hoje igual aos perfis da página; mantido de propósito (defesa em profundidade)
+  // para o caso de um perfil só de leitura passar a ver o RH (ver Pend-07, perfil `ti`).
   const podeGerenciar = usePerfil(["gestor", "rh"]);
 
   const [vagas,      setVagas]      = useState<Vaga[]>([]);
@@ -249,16 +261,20 @@ export default function RhPage() {
           </span>
         )}
       </h2>
+      {/* Apoio à decisão (A-16; LGPD art. 20): o ranking não decide sozinho. */}
+      <p className="muted" role="note" style={{ marginTop: 0 }}>
+        O score é apenas uma sugestão. A decisão sobre cada candidato é de uma pessoa e fica registrada.
+      </p>
       <table className="table">
         <thead>
           <tr>
-            <th>#</th><th>Candidato</th><th>Cargo</th><th>Experiência</th><th>Score</th><th>Motivos</th>
+            <th>#</th><th>Candidato</th><th>Cargo</th><th>Experiência</th><th>Score</th><th>Decisão</th><th>Motivos</th>
           </tr>
         </thead>
         <tbody>
           {ranking.length === 0 && (
             <tr>
-              <td colSpan={6} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>
+              <td colSpan={7} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>
                 {vagaAtiva ? "Nenhum candidato encontrado para esta vaga." : "Selecione uma vaga para ver o ranking."}
               </td>
             </tr>
@@ -278,6 +294,8 @@ export default function RhPage() {
                   {item.score}%
                 </span>
               </td>
+              {/* Decisão humana registrada (priv-7); sem registro = pendente */}
+              <td>{item.decisao_atual ?? <span className="muted">pendente</span>}</td>
               <td style={{ fontSize: 12, color: "var(--muted)" }}>{item.motivos.join(" · ")}</td>
             </tr>
           ))}

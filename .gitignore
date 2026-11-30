@@ -10,3 +10,15 @@ postgres_data/
 
 # Arquivo temporário de planejamento (local, não versionado)
 PLANO_ENTREGA_FINAL.md
+
+# Claude Code (local, não versionado)
+.claude/
+CLAUDE.md
+
+# Banco SQLite temporário dos testes do backend
+backend/test_construcao.db
+
+# Backups do banco (ops-2): nunca no repositório, mesmo criptografados
+backups/
+*.dump.enc
+*.dump.enc.hmac

@@ -1,11 +1,12 @@
+# Node 24 LTS (ops-5; A-23: o Node 20 saiu de suporte em 30/04/2026). Runtime como usuário `node` (A-13).
 # ── Stage 1: instalar dependências ──────────────────────────────────────────
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 
 # ── Stage 2: build da aplicação ─────────────────────────────────────────────
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -31,7 +32,7 @@ ENV NODE_OPTIONS="--max-old-space-size=2048"
 RUN npm run build
 
 # ── Stage 3: runtime mínimo (output: standalone do next.config.mjs) ─────────
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -39,9 +40,14 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
+# código do servidor de propriedade do root (só leitura para o processo); só o cache do Next é gravável
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static     ./.next/static
 COPY --from=builder /app/public           ./public
+RUN mkdir -p .next/cache && chown node:node .next/cache
+
+# usuário sem privilégios que já vem na imagem oficial do Node (uid 1000)
+USER node
 
 EXPOSE 3000
 CMD ["node", "server.js"]

@@ -13,6 +13,7 @@
 import { Suspense, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams }         from "next/navigation";
 import { useAuth }                             from "@/contexts/AuthContext";
+import { destinoSeguro }                       from "@/lib/redirecionamento";
 
 
 // LoginForm — componente interno que usa useSearchParams()
@@ -40,9 +41,8 @@ function LoginForm() {
     setCarregando(true);
     try {
       await login(email.trim(), senha);
-      // Redireciona para o destino original ou para o dashboard
-      const redirect = searchParams.get("redirect") ?? "/";
-      router.replace(redirect);
+      // Redireciona para o destino original (só caminho interno — A-09) ou para o dashboard
+      router.replace(destinoSeguro(searchParams.get("redirect")));
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Falha no login.");
     } finally {
@@ -113,6 +113,9 @@ function LoginForm() {
           {carregando ? "Entrando…" : "Entrar"}
         </button>
       </form>
+      <p className="muted" style={{ marginTop: 16, fontSize: 13, textAlign: "center" }}>
+        <a href="/privacidade">Privacidade e seus dados</a>
+      </p>
     </div>
   );
 }

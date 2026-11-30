@@ -7,6 +7,7 @@ OBJETIVO: zero alteração nos arquivos consumidores.
 # ── Auth ─────────────────────────────────────────────────────────────────────
 from .auth import (
     LoginEntrada,
+    SessaoAtual,
     Token,
 )
 
@@ -41,9 +42,16 @@ from .logistico import (
 # ── RH ───────────────────────────────────────────────────────────────────────
 from .rh import (
     CandidatoBase,
+    CandidatoCorrigir,
     CandidatoCriar,
+    CandidatoDetalhe,
+    CandidatoExportacao,
+    CandidatoRanking,
     CandidatoSaida,
+    DecisaoCriar,
+    DecisaoSaida,
     RankingCandidato,
+    ResultadoRevogacao,
     VagaAtualizar,
     VagaBase,
     VagaCriar,
@@ -57,7 +65,7 @@ from .notificacoes import (
 
 __all__ = [
     # auth
-    "LoginEntrada", "Token",
+    "LoginEntrada", "SessaoAtual", "Token",
     # core
     "UsuarioBase", "UsuarioCriar", "UsuarioSaida", "UsuarioAtualizar",
     "ObraBase", "ObraCriar", "ObraSaida", "ObraAtualizar",
@@ -68,7 +76,10 @@ __all__ = [
     "AlertaSaida", "DashboardLogistico",
     # rh
     "VagaBase", "VagaCriar", "VagaSaida", "VagaAtualizar",
-    "CandidatoBase", "CandidatoCriar", "CandidatoSaida", "RankingCandidato",
+    "CandidatoBase", "CandidatoCriar", "CandidatoSaida", "CandidatoDetalhe",
+    "CandidatoRanking", "RankingCandidato",
+    "CandidatoCorrigir", "CandidatoExportacao", "ResultadoRevogacao",
+    "DecisaoCriar", "DecisaoSaida",
     # notificacoes
     "EmailAlerta",
 ]

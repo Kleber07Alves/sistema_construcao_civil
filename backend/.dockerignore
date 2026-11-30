@@ -1,0 +1,13 @@
+# Nada disto entra na imagem de produção (ops-5; A-13): segredos locais, bancos de teste, caches e testes
+.env
+.env.*
+*.db
+*.sqlite*
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/
+requirements-dev.txt
+pytest.ini

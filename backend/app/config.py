@@ -61,6 +61,34 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
+    # ── IP do cliente atrás de proxy (achado A-28) ──────────────────────────
+    # O cabeçalho só é lido quando a conexão vem de uma destas redes (o proxy da
+    # hospedagem); de qualquer outra origem ele é ignorado, porque o cliente pode
+    # forjá-lo. Vazio = nunca confiar em cabeçalho (padrão local).
+    # No Render: IP_CABECALHO_CLIENTE=true-client-ip, IP_PROXIES_CONFIAVEIS=10.0.0.0/8.
+    # Não use X-Forwarded-For: o proxy do Render acrescenta ao valor do cliente sem limpá-lo.
+    ip_cabecalho_cliente: str = ""
+    ip_proxies_confiaveis: str = ""
+
+    # ── Cookie de sessão (achado A-20) ──────────────────────────────────────
+    # Frontend (vercel.app) e API (onrender.com) são sites diferentes: em produção o
+    # cookie sai como Secure; SameSite=None; Partitioned (CHIPS). Em desenvolvimento
+    # (http://localhost), SameSite=Lax sem Secure. None = automático pelo ENVIRONMENT.
+    # Com domínio próprio (app. e api. no mesmo site), defina false.
+    cookie_sessao_entre_sites: bool | None = None
+
+    @field_validator("cookie_sessao_entre_sites", mode="before")
+    @classmethod
+    def vazio_e_automatico(cls, v):
+        # COOKIE_SESSAO_ENTRE_SITES= (vazio) no painel ou no .env = automático, não erro de subida
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @property
+    def cookie_entre_sites(self) -> bool:
+        if self.cookie_sessao_entre_sites is None:
+            return self.environment == "production"
+        return self.cookie_sessao_entre_sites
+
 
 
     @property

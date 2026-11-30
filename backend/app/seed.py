@@ -28,9 +28,22 @@ from .models import (
     Vaga,
 )
 from .services.logistico_ml import recalcular_alertas
+from .observabilidade import descrever_erro
 from .services.rh_nlp import processar_curriculo
 
 logger = logging.getLogger(__name__)
+
+
+class ErroSeedSemTabelas(RuntimeError):
+    """A tabela 'usuarios' não pôde ser consultada: rode 'alembic upgrade head' antes do seed.
+    O nome da classe já diz o que fazer, porque o log registra só o tipo (descrever_erro; A-25)."""
+
+# Contas de demonstração (senha pública). Usadas também pelo alerta de
+# produção em main.py, que avisa se alguma delas estiver ativa (achado A-01).
+EMAIL_GESTOR_DEMO   = "gestor@empresa.com"
+EMAIL_OPERADOR_DEMO = "operador@empresa.com"
+EMAIL_RH_DEMO       = "rh@empresa.com"
+EMAILS_DEMO = (EMAIL_GESTOR_DEMO, EMAIL_OPERADOR_DEMO, EMAIL_RH_DEMO)
 
 
 def criar_dados_iniciais(db: Session) -> None:
@@ -47,10 +60,8 @@ def criar_dados_iniciais(db: Session) -> None:
             return
     except Exception as exc:
         # As tabelas podem não existir se o Alembic ainda não rodou.
-        raise RuntimeError(
-            f"Seed: não foi possível consultar a tabela 'usuarios'. "
-            f"Verifique se 'alembic upgrade head' foi executado. Detalhe: {exc}"
-        ) from exc
+        # sem {exc} na mensagem: o log mostra só o tipo e a causa (descrever_erro; A-25)
+        raise ErroSeedSemTabelas() from exc
 
     logger.info("Seed: banco vazio — criando dados iniciais de demonstração.")
 
@@ -58,19 +69,19 @@ def criar_dados_iniciais(db: Session) -> None:
     usuarios = [
         Usuario(
             nome="Gestor Demo",
-            email="gestor@empresa.com",
+            email=EMAIL_GESTOR_DEMO,
             senha_hash=criar_hash_senha("123456"),
             perfil=PerfilUsuario.gestor,
         ),
         Usuario(
             nome="Operador Demo",
-            email="operador@empresa.com",
+            email=EMAIL_OPERADOR_DEMO,
             senha_hash=criar_hash_senha("123456"),
             perfil=PerfilUsuario.operador,
         ),
         Usuario(
             nome="RH Demo",
-            email="rh@empresa.com",
+            email=EMAIL_RH_DEMO,
             senha_hash=criar_hash_senha("123456"),
             perfil=PerfilUsuario.rh,
         ),
@@ -178,8 +189,8 @@ def criar_dados_iniciais(db: Session) -> None:
     logger.info("Seed: pedidos e vaga criados.")
 
     # ── Candidatos (NLP tolerante a falha) ────────────────────────────────
-    # processar_curriculo pode falhar se spaCy não estiver disponível.
-    # Cada candidato é processado de forma independente para que a falha em
+    # processar_curriculo já cai na regex sem o spaCy ou sem o modelo (A-21);
+    # o try continua como defesa para erros inesperados. Cada candidato é processado de forma independente para que a falha em
     # um não impeça a criação dos demais.
     textos_candidatos = [
         (
@@ -220,9 +231,9 @@ def criar_dados_iniciais(db: Session) -> None:
             candidatos_criados += 1
         except Exception as exc:
             logger.warning(
-                "Seed: falha ao processar candidato '%s' (NLP): %s — "
+                "Seed: falha ao processar o candidato nº %d (NLP): %s — "
                 "criando com dados mínimos.",
-                nome, exc,
+                candidatos_criados + 1, descrever_erro(exc),
             )
             # Cria o candidato sem processamento NLP para não perder o registro
             db.add(
@@ -246,7 +257,7 @@ def criar_dados_iniciais(db: Session) -> None:
         recalcular_alertas(db)
         logger.info("Seed: alertas logísticos recalculados.")
     except Exception as exc:
-        logger.warning("Seed: falha ao recalcular alertas: %s", exc)
+        logger.warning("Seed: falha ao recalcular alertas: %s", descrever_erro(exc))
 
     logger.info(
         "Seed concluído: 3 usuários, 2 obras, 3 fornecedores, "

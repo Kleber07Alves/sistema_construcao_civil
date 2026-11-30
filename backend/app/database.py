@@ -22,8 +22,11 @@ def _engine_kwargs() -> dict:
             # SQLite não suporta pool de conexões real
         }
 
+    # connect_timeout: /health/pronto é pública; com o banco travado ou acordando, não segura
+    # thread e conexão do pool até o timeout do TCP (ops-1)
     if settings.environment == "production":
         return {
+            "connect_args": {"connect_timeout": 10},
             "pool_pre_ping": True,    # verifica conexões mortas antes de usar
             "pool_size": 10,           # conexões permanentes no pool
             "max_overflow": 20,        # conexões extras permitidas sob carga
@@ -32,10 +35,14 @@ def _engine_kwargs() -> dict:
         }
 
     
-    return {"pool_pre_ping": True}
+    return {"pool_pre_ping": True, "connect_args": {"connect_timeout": 10}}
 
 
-engine = create_engine(settings.database_url, **_engine_kwargs())
+# hide_parameters: tira do erro o trecho "[parameters: ...]" que o SQLAlchemy acrescenta (e-mail, nome,
+# currículo) (ops-1; A-11). ATENÇÃO: não esconde a mensagem do próprio driver — no Postgres, uma violação de
+# unicidade traz "DETAIL: Key (email)=(...)". Por isso nenhum log registra a mensagem de um erro: só o tipo e
+# o local, via descrever_erro (app/observabilidade.py), com guarda em tests/test_logs_sem_dados.py (A-25).
+engine = create_engine(settings.database_url, hide_parameters=True, **_engine_kwargs())
 
 SessionLocal = sessionmaker(
     autocommit=False,

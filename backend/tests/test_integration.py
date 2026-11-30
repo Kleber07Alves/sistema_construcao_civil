@@ -59,9 +59,20 @@ class TestLogin:
         )
         assert r.status_code == 401
 
-    def test_endpoint_protegido_sem_token_retorna_403(self, client):
+    def test_endpoint_protegido_sem_token_retorna_401(self, client):
+        # sem credencial = 401 (FastAPI 0.165 / A-26; antes o HTTPBearer devolvia 403). O frontend trata 401 com logout.
         r = client.get("/core/obras")
-        assert r.status_code == 403
+        assert r.status_code == 401
+
+    @pytest.mark.parametrize("cabecalho", ["Basic dXNlcjpzZW5oYQ==", "Bearer", "token-sem-esquema"])
+    def test_cabecalho_de_autorizacao_invalido_retorna_401(self, client, cabecalho):
+        r = client.get("/core/obras", headers={"Authorization": cabecalho})
+        assert r.status_code == 401
+
+    def test_json_sem_content_type_retorna_422(self, client):
+        """FastAPI 0.165 (A-26) exige Content-Type: application/json no corpo JSON — registrado no CHANGELOG."""
+        r = client.post("/auth/login", content=b'{"email": "x@exemplo.com", "senha": "qualquer-coisa"}')
+        assert r.status_code == 422
 
 
 # =============================================================================
@@ -300,9 +311,9 @@ class TestRecalcularAlertas:
         assert r.status_code == 200
         assert "mensagem" in r.json()
 
-    def test_recalcular_alertas_sem_token_retorna_403(self, client):
+    def test_recalcular_alertas_sem_token_retorna_401(self, client):
         r = client.post("/logistico/recalcular-alertas")
-        assert r.status_code == 403
+        assert r.status_code == 401
 
 
 # =============================================================================

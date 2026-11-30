@@ -1,0 +1,7 @@
+# Nada disto entra na imagem (ops-5; A-13): dependências e build locais são refeitos dentro do Docker
+node_modules/
+.next/
+.env
+.env.*
+*.tsbuildinfo
+lib/*.test.mjs

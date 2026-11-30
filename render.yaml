@@ -7,11 +7,19 @@ services:
     plan: free
     region: oregon
     healthCheckPath: /health
-    autoDeploy: true
+    # publica só quando os checks do CI (.github/workflows/ci.yml) passam no commit — ops-3; A-12
+    autoDeployTrigger: checksPass
     envVars:
       # Ambiente de produção — ativa validações de segurança no config.py
       - key: ENVIRONMENT
         value: production
+
+      # IP do cliente (A-28): o Render fica atrás da Cloudflare, que preenche True-Client-IP.
+      # O cabeçalho só é aceito de conexões vindas do proxy interno do Render (rede privada).
+      - key: IP_CABECALHO_CLIENTE
+        value: true-client-ip
+      - key: IP_PROXIES_CONFIAVEIS
+        value: 10.0.0.0/8
 
       # Token expire em 8h (480 min)
       - key: ACCESS_TOKEN_EXPIRE_MINUTES

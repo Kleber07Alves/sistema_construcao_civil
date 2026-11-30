@@ -1,0 +1,142 @@
+# CI — integração contínua (passo ops-3; achado A-12; COBIT BAI06/BAI07; ISO 27002 8.32).
+#
+# Roda em todo pull request e em todo push na main. O Render só publica a API quando estes checks
+# passam (render.yaml: autoDeployTrigger: checksPass). Nenhum segredo real é usado: o backend roda
+# com SQLite e um JWT_SECRET de teste, e o teste de restauração usa um PostgreSQL descartável.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read            # o CI só lê o código; não comenta, não publica, não cria tags
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # na main nada é cancelado: com checksPass, um check cancelado deixaria o commit sem deploy
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  ENVIRONMENT: test
+  JWT_SECRET: segredo-de-teste-do-ci-nao-usar-em-producao-0123456789
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"            # mesma versão da imagem de produção (backend/Dockerfile)
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Instalar dependências (produção + teste)
+        run: pip install -r requirements-dev.txt
+      # Mesmo modelo da imagem de produção: sem ele, a suíte roda contra o fallback e não
+      # testa o que vai para o ar (A-27). A ausência do modelo é coberta por test_nlp_fallback.py.
+      - name: Modelo de NLP (spaCy pt_core_news_sm)
+        run: |
+          python -m spacy download pt_core_news_sm-3.8.0 --direct   # versão fixa, a mesma do backend/Dockerfile
+          python -c "import spacy; spacy.load('pt_core_news_sm')"
+      - name: Testes (inclui RBAC, privacidade, logs sem dado pessoal e migrações)
+        run: python -m pytest -q -p no:cacheprovider
+
+  frontend:
+    name: Frontend (lint, tipos, testes, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"                # igual ao frontend/Dockerfile e ao engines do package.json (ops-5; A-23)
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependências
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Tipos
+        run: npx tsc --noEmit
+      - name: Testes
+        run: npm test
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  restauracao:
+    name: Teste de restauração (T-10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Instalar dependências do backend
+        run: pip install -r backend/requirements.txt
+      - name: Backup e restauração em PostgreSQL descartável
+        run: |
+          # o runner do GitHub já traz o PostgreSQL instalado (serviço parado); usa a versão mais nova
+          PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)"
+          echo "PostgreSQL: $("$PG_BIN/postgres" --version)"
+          PG_BIN="$PG_BIN" PYTHON="$(command -v python)" bash scripts/backup/testar_restauracao.sh
+
+  imagens:
+    name: Imagens Docker (sem root, /docs fechado)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir as imagens de produção
+        run: |
+          docker build -t construcao-api ./backend
+          docker build -t construcao-web ./frontend
+      - name: Nenhuma imagem roda como root, e o código do frontend é só leitura
+        run: |
+          for img in construcao-api construcao-web; do
+            uid="$(docker run --rm --entrypoint id "$img" -u)"
+            echo "$img roda com uid $uid"
+            [ "$uid" != "0" ] || { echo "::error::$img roda como root"; exit 1; }
+          done
+          docker run --rm --entrypoint sh construcao-web -c '[ ! -w /app/server.js ] && [ -w /app/.next/cache ]' \
+            || { echo "::error::frontend: server.js gravável ou cache do Next sem escrita"; exit 1; }
+      - name: API em modo produção responde e não expõe a documentação
+        run: |
+          # uvicorn direto (sem o start.sh): a 1ª migração usa ALTER COLUMN, que o SQLite não suporta;
+          # as migrações em PostgreSQL já são exercitadas pelo job "Teste de restauração"
+          docker run -d --name api -p 8000:8000 \
+            -e ENVIRONMENT=production \
+            -e DATABASE_URL=sqlite:////tmp/smoke.db \
+            -e JWT_SECRET=segredo-de-teste-do-ci-com-mais-de-32-caracteres \
+            -e FRONTEND_URL=https://exemplo.test \
+            --entrypoint uvicorn construcao-api app.main:app --host 0.0.0.0 --port 8000
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/health >/dev/null && break; sleep 2; done
+          curl -sf http://localhost:8000/health || { echo "::error::a API não subiu"; docker logs api; exit 1; }
+          for rota in /docs /redoc /openapi.json; do
+            status="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8000$rota")"
+            echo "$rota -> $status"
+            [ "$status" = "404" ] || { echo "::error::$rota aberto em produção"; docker logs api; exit 1; }
+          done
+          # falha se o código for gravável OU se o exec não rodar (container caído não conta como sucesso)
+          docker exec api sh -c '[ ! -w /app ] && [ ! -w /app/app ] && [ ! -w /app/app/main.py ]' \
+            || { echo "::error::o processo consegue alterar o próprio código (ou o teste não rodou)"; docker logs api; exit 1; }
+          echo "código só leitura para o app: ok"
+          docker rm -f api

@@ -94,11 +94,11 @@ Vagas, ranking de candidatos por compatibilidade e cards de candidatos com resum
 | Camada | Ferramenta |
 | --- | --- |
 | Linguagem | Python 3.11 |
-| API | FastAPI 0.115 + Uvicorn |
+| API | FastAPI 0.165 (Starlette 1.10) + Uvicorn |
 | ORM / Migrações | SQLAlchemy 2.0 + Alembic |
 | Banco | PostgreSQL (Neon em produção) |
 | Validação / Config | Pydantic 2 + pydantic-settings |
-| Autenticação | JWT (`python-jose`) + hashing **PBKDF2-SHA256** (sem dependência de bcrypt) |
+| Autenticação | JWT (`PyJWT`; `sub` = id do usuário) + hashing **PBKDF2-SHA256** (sem dependência de bcrypt) |
 | Ciência de dados | Pandas (agregação do histórico) |
 | ML | scikit-learn *(dependência reservada para evolução do modelo)* |
 | NLP | spaCy `pt_core_news_sm` + PyMuPDF |
@@ -160,8 +160,15 @@ O risco **não** vem de um modelo de ML treinado (ainda). Hoje é uma **heuríst
 A **prioridade do pedido** não entra no cálculo da probabilidade — ela só **amplifica o nível de alerta** na classificação final:
 
 - 🔴 **Vermelho:** prob. ≥ 85% (qualquer prioridade) **ou** prob. ≥ 65% com prioridade alta
-- 🟡 **Amarelo:** 40%–64% com prioridade média ou alta
+- 🟡 **Amarelo:** prob. ≥ 40% com prioridade média ou alta, abaixo do vermelho
 - 🟢 **Verde:** demais casos
+
+| Probabilidade | Baixa | Média | Alta |
+| --- | --- | --- | --- |
+| < 40% | 🟢 | 🟢 | 🟢 |
+| 40% a < 65% | 🟢 | 🟡 | 🟡 |
+| 65% a < 85% | 🟢 | 🟡 | 🔴 |
+| ≥ 85% | 🔴 | 🔴 | 🔴 |
 
 > Os limiares são configuráveis e devem ser validados com os dados reais da empresa. O `scikit-learn` já está na stack para, futuramente, substituir a heurística por um modelo treinado com o histórico rotulado (atrasou / não atrasou).
 
@@ -234,7 +241,7 @@ O backend roda `alembic upgrade head` e, em seguida, popula o banco com os **dad
 ```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt                  # produção + pytest/httpx (a imagem usa só requirements.txt)
 python -m spacy download pt_core_news_sm             # opcional (há fallback)
 
 # configure DATABASE_URL etc. (via .env na pasta backend)
@@ -244,7 +251,7 @@ uvicorn app.main:app --reload
 
 ### Frontend
 ```bash
-cd frontend
+cd frontend                                         # Node 24 LTS (engines no package.json)
 npm install
 npm run dev
 ```
@@ -257,7 +264,8 @@ npm run dev
 | --- | --- | --- |
 | `DATABASE_URL` | backend | URL do PostgreSQL (ex.: Neon) |
 | `JWT_SECRET` | backend | **≥ 32 caracteres** em produção (obrigatório) |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | backend | expiração do token (padrão 480 = 8h) |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | backend | expiração do token e do cookie de sessão (padrão 480 = 8h) |
+| `COOKIE_SESSAO_ENTRE_SITES` | backend | vazio = automático (`production`: `Secure; SameSite=None; Partitioned`; local: `Lax`). `false` quando frontend e API estiverem no mesmo site (domínio próprio) |
 | `ENVIRONMENT` | backend | `development` / `production` / `test` |
 | `FRONTEND_URL` | backend | origem do frontend para o CORS (**sem barra final**) |
 | `NEXT_PUBLIC_API_URL` | frontend | URL do backend (**sem barra final**) |
@@ -270,13 +278,17 @@ npm run dev
 
 ## Usuários de demonstração
 
-Criados automaticamente pelo seed (senha `123456`):
+Em **desenvolvimento e testes** (`ENVIRONMENT=development` ou `test`), o seed cria três usuários de demonstração quando o banco está vazio. A senha de desenvolvimento está definida em `backend/app/seed.py`.
 
-| Perfil | E-mail | Senha |
-| --- | --- | --- |
-| Gestor | `gestor@empresa.com` | `123456` |
-| Operador | `operador@empresa.com` | `123456` |
-| RH | `rh@empresa.com` | `123456` |
+| Perfil | E-mail |
+| --- | --- |
+| Gestor | `gestor@empresa.com` |
+| Operador | `operador@empresa.com` |
+| RH | `rh@empresa.com` |
+
+> Em **produção** (`ENVIRONMENT=production`) o seed **não roda**: os usuários de demonstração têm senha conhecida e não podem existir num ambiente real. O primeiro gestor é criado no shell do serviço com `python -m app.criar_gestor --nome "Nome" --email email@dominio` (a senha, com no mínimo 12 caracteres, é pedida duas vezes no terminal; para automação, `GESTOR_SENHA` pode ser definida só na sessão do shell — não a cadastre no painel do serviço). Os demais usuários são criados pela API de usuários.
+>
+> Se o banco de produção foi semeado antes desta proteção, a API registra um aviso no log ao subir enquanto houver contas de demonstração ativas: desative-as (`PUT /core/usuarios/{id}` com `ativo=false`) depois de criar o gestor real.
 
 ---
 
